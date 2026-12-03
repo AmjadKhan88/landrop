@@ -13,6 +13,8 @@ Every push to `main` starts a GitHub Actions build that produces:
 
 Tagged releases (`v1.0.0`, `v1.1.0`, ...) are also published under **Releases** with both files attached.
 
+**Latest release:** <https://github.com/AmjadKhan88/landrop/releases/latest>
+
 ### Install the Android APK
 
 1. Download `LanDrop-Android.apk` to your phone.

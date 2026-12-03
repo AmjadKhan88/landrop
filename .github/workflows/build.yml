@@ -154,10 +154,17 @@ jobs:
           name: LanDrop-Windows-EXE
           path: dist
 
+      - name: Generate checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum LanDrop-Android.apk LanDrop-Windows-x64.zip > SHA256SUMS.txt
+
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/LanDrop-Android.apk
             dist/LanDrop-Windows-x64.zip
+            dist/SHA256SUMS.txt
           generate_release_notes: true
