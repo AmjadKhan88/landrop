@@ -1,0 +1,163 @@
+name: Build LanDrop
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: landrop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  build-android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Generate missing Android project files
+        shell: bash
+        run: |
+          if [ ! -f "android/gradlew" ]; then
+            cp android/app/src/main/AndroidManifest.xml "$RUNNER_TEMP/AndroidManifest.xml"
+            flutter create --platforms=android --project-name=landrop .
+            cp "$RUNNER_TEMP/AndroidManifest.xml" android/app/src/main/AndroidManifest.xml
+          fi
+
+          # Remove the default template test if flutter create generated one.
+          if [ -f test/widget_test.dart ] && grep -q "MyApp" test/widget_test.dart; then
+            rm -f test/widget_test.dart
+          fi
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Analyze source
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/LanDrop-Android.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LanDrop-Android-APK
+          path: dist/LanDrop-Android.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  build-windows:
+    name: Windows Portable EXE
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Generate missing Windows project files
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "windows")) {
+            flutter create --platforms=windows --project-name=landrop .
+          }
+
+          # Remove the default template test if flutter create generated one.
+          if ((Test-Path "test/widget_test.dart") -and
+              (Select-String -Path "test/widget_test.dart" -Pattern "MyApp" -Quiet)) {
+            Remove-Item "test/widget_test.dart" -Force
+          }
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Analyze source
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Package portable Windows build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          $stage = "dist/LanDrop-Windows"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse -Force "build/windows/x64/runner/Release/*" $stage
+          Copy-Item -Force "packaging/README-Windows.txt" $stage
+          Copy-Item -Force "packaging/allow-firewall.ps1" $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/LanDrop-Windows-x64.zip" -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: LanDrop-Windows-EXE
+          path: dist/LanDrop-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: LanDrop-Android-APK
+          path: dist
+
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: LanDrop-Windows-EXE
+          path: dist
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/LanDrop-Android.apk
+            dist/LanDrop-Windows-x64.zip
+          generate_release_notes: true
