@@ -139,17 +139,15 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    final result = await FilePicker.platform.pickFiles(
+    final pickedFile = await FilePicker.pickFile(
       type: FileType.any,
-      allowMultiple: false,
-      withData: false,
     );
 
-    if (result == null || result.files.isEmpty) {
+    if (pickedFile == null) {
       return;
     }
 
-    final pickedPath = result.files.single.path;
+    final pickedPath = pickedFile.path;
     if (pickedPath == null || pickedPath.isEmpty) {
       if (!mounted) {
         return;
